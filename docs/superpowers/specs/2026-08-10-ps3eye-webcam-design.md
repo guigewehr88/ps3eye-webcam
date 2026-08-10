@@ -1,7 +1,7 @@
 # PS3 Eye como Webcam no Windows 11 — Design
 
 **Data:** 2026-08-10
-**Status:** aprovado, aguardando validação da Fase 0
+**Status:** implementado e validado no hardware
 
 ## Problema
 
@@ -143,6 +143,44 @@ Ajustes persistem em `%APPDATA%\ps3eye-webcam\config.json`.
   espelho, composição com máscara — e testáveis diretamente.
 - **Integração:** publicar uma sequência conhecida de frames na câmera virtual e conferir a
   recepção.
+
+## Resultado da Fase 0 e o que ele mudou
+
+A sondagem confirmou a abordagem escolhida e obrigou a três ajustes:
+
+1. **Nenhum controle de sensor é gravável.** Todos os `CAP_PROP` (exposição,
+   ganho, balanço de branco, brilho) retornam −1 pelo filtro DirectShow. A
+   correção passou a ser inteiramente por software, com um botão extra que abre
+   o painel nativo do driver via `CAP_PROP_SETTINGS` — a única via restante para
+   os controles de hardware. O brilho médio de 103/255 no frame cru indica que a
+   exposição automática interna do filtro funciona bem sozinha.
+2. **O teto real é 60fps.** 640x480@60 entrega 59,0 fps medidos e 320x240@60
+   entrega 59,9. Pedidos de 75fps ou mais caem para 30fps e revertem a
+   resolução, então a lista de modos foi limitada aos três que funcionam.
+3. **O microfone tem 4 canais, mas só 2 com sinal.** Os canais 3 e 4 vêm em
+   silêncio absoluto. O medidor lê apenas 2 canais, pela interface WASAPI.
+
+O `mediapipe` resolvido pelo pip foi a versão 1.0.0, que removeu a API
+`mp.solutions` e não embute mais modelos. A segmentação usa a API atual
+(`tasks.vision.ImageSegmenter`) com o `selfie_segmenter.tflite` baixado
+separadamente por `tools/download_model.py`.
+
+## Desempenho medido
+
+| Estágio | Custo a 640x480 |
+|---|---|
+| Correção de imagem (LUT) | 0,6 ms |
+| Desfoque do fundo | 1,6 ms |
+| Segmentação | 9,4 ms |
+| Composição | 1,8 ms |
+| Geometria | 0,1 ms |
+| **Total com fundo ativo** | **~13,5 ms** |
+
+A composição foi o gargalo da primeira versão: 12,3 ms em float32 do numpy, mais
+da metade do orçamento de um frame a 30fps. Refeita em ponto fixo de 8 bits com
+as rotinas SIMD do OpenCV, caiu para 1,8 ms — 6,5x mais rápida, com erro máximo
+de 2 níveis em 255. Isso levou o pipeline completo de 25,1 para 14,4 ms por
+frame, colocando 60fps dentro do alcance.
 
 ## Dependências
 
